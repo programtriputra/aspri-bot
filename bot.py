@@ -20,6 +20,8 @@ from telegram.ext import (
     filters,
 )
 
+from asbas import analytics, db as asbas_db, handlers as asbas_handlers
+
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     level=logging.INFO,
@@ -277,6 +279,13 @@ def index():
     h, rem  = divmod(int(uptime.total_seconds()), 3600)
     m, s    = divmod(rem, 60)
     wa_target = get_wa_target()
+    try:
+        asbas_snapshot = {
+            "revenue_30d": analytics.revenue_summary(30),
+            "funnel":      analytics.funnel_counts(),
+        }
+    except Exception as e:
+        asbas_snapshot = {"error": str(e)}
     return jsonify({
         "status": "ok",
         "message": "Telegram bot is running",
@@ -288,6 +297,7 @@ def index():
         "using_groq": sum(1 for p in active_provider.values() if p == "groq"),
         "wa_target": wa_target or "belum dikonfigurasi",
         "daily_love_schedule": "06:00 WIB",
+        "asbas": asbas_snapshot,
     })
 
 
@@ -377,6 +387,16 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         f"• Nomor tujuan saat ini: `{wa_target}`\n"
         "• AI generate kalimat puitis unik setiap hari\n"
         "• Dikirim via WhatsApp (Fonnte API)\n\n"
+        "🧠 *ASBAS — Sales & Business Automation:*\n"
+        "• /catalog — lihat katalog produk/jasa\n"
+        "• /addproduct <harga> <nama> — tambah produk\n"
+        "• /customers — daftar customer terbaru\n"
+        "• /tag <id> <label> — ubah tag customer\n"
+        "• /invoice <cid> <jumlah> <nama> — buat invoice\n"
+        "• /paid <order_id> — tandai lunas\n"
+        "• /tasks, /done <id> — manajemen tugas\n"
+        "• /analytics — ringkasan bisnis 30 hari\n"
+        "• /broadcast <tag> <pesan> — kirim ke segmen\n\n"
         "*Tips:*\n"
         "• Bisa bertanya dalam Bahasa Indonesia atau Inggris\n"
         "• Jika Gemini gagal, bot otomatis pakai Groq",
@@ -536,6 +556,23 @@ def main() -> None:
     app.add_handler(CommandHandler("help",   help_command))
     app.add_handler(CommandHandler("clear",  clear_command))
     app.add_handler(CommandHandler("setwa", mylove_command))
+
+    # ── ASBAS commands (AI Sales & Business Automation System) ────────────
+    asbas_db.init_db()
+    app.add_handler(CommandHandler("addproduct", asbas_handlers.cmd_add_product))
+    app.add_handler(CommandHandler("catalog",    asbas_handlers.cmd_catalog))
+    app.add_handler(CommandHandler("customers",  asbas_handlers.cmd_customers))
+    app.add_handler(CommandHandler("tag",        asbas_handlers.cmd_tag))
+    app.add_handler(CommandHandler("invoice",    asbas_handlers.cmd_invoice))
+    app.add_handler(CommandHandler("paid",       asbas_handlers.cmd_mark_paid))
+    app.add_handler(CommandHandler("tasks",      asbas_handlers.cmd_tasks))
+    app.add_handler(CommandHandler("done",       asbas_handlers.cmd_task_done))
+    app.add_handler(CommandHandler("analytics",  asbas_handlers.cmd_analytics))
+    app.add_handler(
+        CommandHandler("broadcast", asbas_handlers.make_broadcast_handler(send_whatsapp))
+    )
+    logger.info("ASBAS handlers terdaftar")
+
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     app.add_error_handler(error_handler)
 
